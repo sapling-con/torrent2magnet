@@ -1,0 +1,953 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f4efe6" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#161411" media="(prefers-color-scheme: dark)">
+  <meta name="description" content="在浏览器里把 BT 种子文件转成磁力链接。文件只在本地解析，不会上传。">
+  <title>BT 种子转磁力链接</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%23b4502a'/%3E%3Cpath fill='%23fffaf3' d='M8.2 6.5h3.2c2.7 0 4.4 1.6 4.4 3.9 0 1.6-.8 2.8-2.1 3.4l2.5 3.7h-2.6l-2.3-3.4H10.4V17.5H8.2V6.5zm2.2 1.9v3.8h1.2c1.4 0 2.2-.7 2.2-1.9 0-1.2-.8-1.9-2.2-1.9H10.4z'/%3E%3C/svg%3E">
+  <style>
+    :root {
+      --bg: #f4efe6;
+      --bg-accent: #ebe3d6;
+      --ink: #1c1915;
+      --muted: #5c564c;
+      --faint: #8a8276;
+      --paper: #fffaf3;
+      --paper-edge: #e6dccb;
+      --dash: #c8b9a2;
+      --accent: #b4502a;
+      --accent-soft: #f3e0d6;
+      --accent-ink: #8a3418;
+      --ok: #2b6b4a;
+      --ok-soft: #dceadf;
+      --err: #9b2c2c;
+      --err-soft: #f8e3e0;
+      --shadow: 0 10px 30px rgba(28, 25, 21, 0.07), 0 1px 2px rgba(28, 25, 21, 0.05);
+      --radius: 18px;
+      --mono: "SF Mono", "Cascadia Code", "Sarasa Mono SC", "Noto Sans Mono CJK SC", ui-monospace, Menlo, Consolas, monospace;
+      --sans: "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #161411;
+        --bg-accent: #1e1a16;
+        --ink: #f0e8dc;
+        --muted: #b3a899;
+        --faint: #8a7f70;
+        --paper: #221e1a;
+        --paper-edge: #3a332c;
+        --dash: #5a5147;
+        --accent: #e07a4a;
+        --accent-soft: #3a241c;
+        --accent-ink: #f0c2ae;
+        --ok: #8dcea8;
+        --ok-soft: #1c2d23;
+        --err: #f0a0a0;
+        --err-soft: #3a1d1d;
+        --shadow: 0 12px 32px rgba(0, 0, 0, 0.28), 0 1px 0 rgba(255, 255, 255, 0.03);
+      }
+    }
+
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; }
+    body {
+      font-family: var(--sans);
+      background:
+        radial-gradient(1200px 500px at 10% -10%, var(--bg-accent), transparent 55%),
+        var(--bg);
+      color: var(--ink);
+      min-height: 100vh;
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .wrap {
+      width: min(760px, calc(100% - 32px));
+      margin: 0 auto;
+      padding: 40px 0 72px;
+    }
+
+    header.hero {
+      margin-bottom: 28px;
+    }
+    .kicker {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--accent-ink);
+      font-size: 13px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      font-weight: 650;
+      margin-bottom: 10px;
+    }
+    .kicker svg { width: 18px; height: 18px; }
+    h1 {
+      font-size: clamp(1.8rem, 5vw, 2.4rem);
+      letter-spacing: -0.03em;
+      line-height: 1.15;
+      margin: 0 0 10px;
+      font-weight: 700;
+    }
+    .lead {
+      margin: 0;
+      color: var(--muted);
+      font-size: 1.02rem;
+      max-width: 42em;
+    }
+
+    .drop {
+      position: relative;
+      background: var(--paper);
+      border: 1.5px dashed var(--dash);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 36px 22px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease, transform 0.15s ease;
+    }
+    .drop:hover, .drop:focus-within { border-color: var(--accent); }
+    .drop.is-over {
+      border-color: var(--accent);
+      border-style: solid;
+      background: var(--accent-soft);
+      transform: translateY(-1px);
+    }
+    .drop h2 {
+      margin: 8px 0 6px;
+      font-size: 1.15rem;
+      letter-spacing: -0.02em;
+    }
+    .drop p { margin: 0; color: var(--muted); font-size: 0.95rem; }
+    .drop .hint { margin-top: 8px; color: var(--faint); font-size: 0.85rem; }
+    .magnet-icon {
+      width: 52px;
+      height: 52px;
+      margin: 0 auto;
+      color: var(--accent);
+    }
+    .drop input[type="file"] {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      opacity: 0;
+      cursor: pointer;
+    }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px 18px;
+      margin: 18px 2px 0;
+    }
+    .toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--ink);
+      font-size: 0.95rem;
+      user-select: none;
+      cursor: pointer;
+    }
+    .toggle input {
+      accent-color: var(--accent);
+      width: 16px;
+      height: 16px;
+    }
+    .actions { margin-left: auto; display: flex; gap: 8px; }
+
+    button, .btn {
+      appearance: none;
+      border: 1px solid var(--paper-edge);
+      background: var(--paper);
+      color: var(--ink);
+      border-radius: 999px;
+      padding: 8px 14px;
+      font: inherit;
+      font-size: 0.9rem;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 38px;
+      transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    }
+    button:hover, .btn:hover { border-color: var(--accent); color: var(--accent-ink); }
+    button.primary, .btn.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fffaf3;
+    }
+    button.primary:hover, .btn.primary:hover { filter: brightness(1.05); color: #fffaf3; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button:focus-visible, .btn:focus-visible, .drop:focus-within {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    #results { margin-top: 22px; display: grid; gap: 14px; }
+
+    .card {
+      background: var(--paper);
+      border: 1px solid var(--paper-edge);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 18px 18px 16px;
+      overflow: hidden;
+    }
+    .card.error {
+      background: var(--err-soft);
+      border-color: transparent;
+    }
+    .card-top {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      align-items: baseline;
+    }
+    .card h3 {
+      margin: 0;
+      font-size: 1.08rem;
+      letter-spacing: -0.02em;
+      word-break: break-word;
+    }
+    .source {
+      color: var(--faint);
+      font-size: 0.8rem;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 40%;
+    }
+    .meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 8px;
+      margin: 10px 0 12px;
+    }
+    .chip {
+      background: var(--bg-accent);
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 3px 10px;
+      font-size: 0.8rem;
+    }
+    .row {
+      display: grid;
+      grid-template-columns: 5.5em 1fr auto;
+      gap: 8px;
+      align-items: start;
+      margin: 8px 0;
+      font-size: 0.92rem;
+    }
+    .row .label { color: var(--faint); padding-top: 2px; }
+    .hash, .magnet {
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      word-break: break-all;
+      background: var(--bg);
+      border-radius: 10px;
+      padding: 8px 10px;
+      line-height: 1.45;
+    }
+    .copy {
+      border-radius: 10px;
+      padding: 6px 10px;
+      min-height: 34px;
+    }
+    .card-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .extras {
+      margin-top: 10px;
+      color: var(--muted);
+      font-size: 0.88rem;
+    }
+    .extras div { margin: 2px 0; }
+    details.files {
+      margin-top: 10px;
+      border-top: 1px solid var(--paper-edge);
+      padding-top: 8px;
+    }
+    details.files summary {
+      cursor: pointer;
+      color: var(--accent-ink);
+      font-size: 0.9rem;
+      user-select: none;
+    }
+    .file-list {
+      list-style: none;
+      margin: 8px 0 0;
+      padding: 0;
+      max-height: 240px;
+      overflow: auto;
+      font-size: 0.85rem;
+    }
+    .file-list li {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 4px 0;
+      border-bottom: 1px solid var(--paper-edge);
+      word-break: break-all;
+    }
+    .file-list .sz { color: var(--faint); white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .err-msg { margin: 8px 0 0; color: var(--err); }
+
+    .note {
+      margin-top: 28px;
+      color: var(--muted);
+      font-size: 0.88rem;
+    }
+    .note h2 {
+      font-size: 0.95rem;
+      margin: 0 0 6px;
+      color: var(--ink);
+    }
+    footer {
+      margin-top: 16px;
+      color: var(--faint);
+      font-size: 0.8rem;
+    }
+
+    @media (max-width: 560px) {
+      .wrap { width: calc(100% - 20px); padding-top: 24px; }
+      .row { grid-template-columns: 1fr; }
+      .row .label { padding-top: 0; }
+      .copy { justify-self: start; }
+      .actions { margin-left: 0; }
+      .source { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <div class="kicker">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 3h5.2c3.3 0 5.6 2 5.6 5.1 0 2.1-1 3.7-2.7 4.5L17.5 18h-3.1l-3.1-4.6H8.7V18H6V3zm2.7 2.3v5.1h1.7c1.9 0 3-1 3-2.6s-1.1-2.5-3-2.5H8.7z"/></svg>
+        本地转换 · 不上传
+      </div>
+      <h1>BT 种子转磁力链接</h1>
+      <p class="lead">选择或拖入 <code>.torrent</code> 文件，在浏览器里解析并生成磁力链接。种子不会离开这台设备，也不需要粘贴已有的磁力链接。</p>
+    </header>
+
+    <section class="drop" id="drop" tabindex="0" role="button" aria-label="选择或拖入种子文件">
+      <input id="file" type="file" accept=".torrent,application/x-bittorrent" multiple>
+      <div class="magnet-icon" aria-hidden="true">
+        <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M18 8h10v24a8 8 0 0 0 16 0V8h10v24c0 9.941-8.059 18-18 18S18 41.941 18 32V8Z" stroke="currentColor" stroke-width="4" stroke-linejoin="round"/>
+          <rect x="16" y="4" width="14" height="10" rx="2" fill="currentColor"/>
+          <rect x="34" y="4" width="14" height="10" rx="2" fill="currentColor"/>
+        </svg>
+      </div>
+      <h2>将种子拖到这里，或点击选择</h2>
+      <p>支持一次放入多个 <strong>.torrent</strong> 文件</p>
+      <p class="hint">解析、计算哈希都在本地完成</p>
+    </section>
+
+    <div class="toolbar">
+      <label class="toggle">
+        <input type="checkbox" id="includeTrackers" checked>
+        磁力链接包含 Tracker
+      </label>
+      <div class="actions">
+        <button type="button" id="copyAll" class="primary" disabled>复制全部</button>
+        <button type="button" id="clearBtn" disabled>清空</button>
+      </div>
+    </div>
+
+    <div id="results" aria-live="polite"></div>
+
+    <section class="note">
+      <h2>关于粘贴磁力链接</h2>
+      <p>这个页面只做「种子 → 磁力」：不需要、也不能靠粘贴磁力链接来转换。如果你已经有磁力链接，可以直接把它交给下载工具使用。</p>
+    </section>
+    <footer>文件始终留在浏览器本地，本页无后端、无外部脚本。</footer>
+  </div>
+  <script>
+/* torrent2magnet core — works in browsers and Node */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === "object" && module.exports) module.exports = api;
+  root.Torrent2Magnet = api;
+})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+  "use strict";
+
+  const TEXT_UTF8_FATAL = typeof TextDecoder === "function"
+    ? new TextDecoder("utf-8", { fatal: true })
+    : null;
+  const TEXT_UTF8 = typeof TextDecoder === "function"
+    ? new TextDecoder("utf-8", { fatal: false })
+    : null;
+
+  function bytesToText(u8, encoding) {
+    if (u8 == null) return "";
+    if (typeof u8 === "string") return u8;
+    const bytes = u8 instanceof Uint8Array ? u8 : new Uint8Array(u8);
+    const enc = (encoding || "utf-8").toLowerCase().replace(/[_-]/g, "");
+    const tryEncodings = [];
+    if (enc === "utf8" || enc === "utf16" || enc === "utf16le" || enc === "utf16be" || enc === "ascii") {
+      tryEncodings.push("utf-8");
+    } else if (enc === "gbk" || enc === "gb2312" || enc === "gb18030" || enc === "cp936") {
+      tryEncodings.push("gbk", "gb18030", "utf-8");
+    } else if (enc === "big5") {
+      tryEncodings.push("big5", "utf-8");
+    } else {
+      tryEncodings.push("utf-8", "gbk");
+    }
+    for (const e of tryEncodings) {
+      try {
+        return new TextDecoder(e, { fatal: true }).decode(bytes);
+      } catch (_) {}
+    }
+    return TEXT_UTF8 ? TEXT_UTF8.decode(bytes) : fallbackUtf8(bytes);
+  }
+
+  function fallbackUtf8(bytes) {
+    let s = "";
+    for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+    try {
+      return decodeURIComponent(escape(s));
+    } catch (_) {
+      return s;
+    }
+  }
+
+  function toU8(buf) {
+    if (buf instanceof Uint8Array) return buf;
+    if (buf instanceof ArrayBuffer) return new Uint8Array(buf);
+    if (typeof Buffer !== "undefined" && Buffer.isBuffer && Buffer.isBuffer(buf)) {
+      return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+    }
+    throw new Error("无法读取文件内容");
+  }
+
+  function ParseError(message) {
+    const err = new Error(message);
+    err.name = "TorrentParseError";
+    return err;
+  }
+
+  function decodeBencode(input) {
+    const view = toU8(input);
+    let i = 0;
+
+    function fail(msg) {
+      throw ParseError(msg || "无法解析该文件，可能不是有效的种子文件");
+    }
+
+    function decodeInt() {
+      // i<digits>e
+      i++;
+      const start = i;
+      if (i >= view.length) fail("种子文件不完整（整数被截断）");
+      if (view[i] === 0x2d) i++;
+      if (i >= view.length || view[i] < 0x30 || view[i] > 0x39) fail("种子文件中的整数格式无效");
+      if (view[i] === 0x30) {
+        if (view[start] === 0x2d) fail("种子文件中的整数格式无效");
+        i++;
+        if (i >= view.length || view[i] !== 0x65) fail("整数不能有前导零");
+        i++;
+        return 0;
+      }
+      while (i < view.length && view[i] >= 0x30 && view[i] <= 0x39) i++;
+      if (i >= view.length || view[i] !== 0x65) fail("种子文件不完整（整数被截断）");
+      const digits = bytesToText(view.subarray(start, i), "utf-8");
+      i++; // e
+      if (digits === "-0") fail("种子文件中的整数格式无效");
+      if (digits.length > 15) {
+        const n = Number(digits);
+        return Number.isSafeInteger(n) ? n : digits;
+      }
+      return Number(digits);
+    }
+
+    function decodeString() {
+      const start = i;
+      if (view[i] === 0x30) {
+        i++;
+        if (i >= view.length || view[i] !== 0x3a) fail("字符串长度不能有前导零");
+      } else {
+        if (view[i] < 0x31 || view[i] > 0x39) fail();
+        while (i < view.length && view[i] >= 0x30 && view[i] <= 0x39) i++;
+      }
+      if (i >= view.length || view[i] !== 0x3a) fail("种子文件不完整（字符串被截断）");
+      const lenStr = bytesToText(view.subarray(start, i), "utf-8");
+      i++; // :
+      const len = Number(lenStr);
+      if (!Number.isInteger(len) || len < 0) fail();
+      if (i + len > view.length) fail("种子文件不完整（字符串被截断）");
+      const slice = view.subarray(i, i + len);
+      i += len;
+      return slice;
+    }
+
+    function decodeList() {
+      i++; // l
+      const list = [];
+      while (i < view.length && view[i] !== 0x65) {
+        list.push(decodeValue());
+      }
+      if (i >= view.length || view[i] !== 0x65) fail("种子文件不完整（列表未结束）");
+      i++;
+      return list;
+    }
+
+    function decodeDict(captureInfo) {
+      i++; // d
+      const dict = Object.create(null);
+      let lastKey = null;
+      while (i < view.length && view[i] !== 0x65) {
+        if (view[i] < 0x30 || view[i] > 0x39) fail("字典的键必须是字符串");
+        const keyBytes = decodeString();
+        const key = bytesToText(keyBytes, "utf-8");
+        const valueStart = i;
+        if (i >= view.length) fail("种子文件不完整（字典被截断）");
+        const value = decodeValue(false);
+        const valueEnd = i;
+        if (captureInfo && key === "info") {
+          dict.__infoRaw = view.slice(valueStart, valueEnd);
+        }
+        dict[key] = value;
+        lastKey = key;
+      }
+      if (i >= view.length || view[i] !== 0x65) fail("种子文件不完整（字典未结束）");
+      i++;
+      return dict;
+    }
+
+    function decodeValue(captureInfo) {
+      if (i >= view.length) fail("种子文件不完整或不是有效的种子文件");
+      const c = view[i];
+      if (c === 0x69) return decodeInt();
+      if (c === 0x6c) return decodeList();
+      if (c === 0x64) return decodeDict(!!captureInfo);
+      if (c >= 0x30 && c <= 0x39) return decodeString();
+      fail();
+    }
+
+    const value = decodeValue(true);
+    return { value, end: i, length: view.length };
+  }
+
+  function asText(v, encoding) {
+    if (v == null) return "";
+    if (typeof v === "string") return v;
+    if (v instanceof Uint8Array) return bytesToText(v, encoding);
+    if (ArrayBuffer.isView(v)) return bytesToText(new Uint8Array(v.buffer, v.byteOffset, v.byteLength), encoding);
+    return String(v);
+  }
+
+  function asNumber(v) {
+    if (v == null) return null;
+    if (typeof v === "number" && Number.isFinite(v)) return v;
+    if (typeof v === "string" && /^-?\d+$/.test(v)) {
+      const n = Number(v);
+      return Number.isFinite(n) ? n : null;
+    }
+    return null;
+  }
+
+  function hexFromBytes(u8) {
+    let s = "";
+    for (let i = 0; i < u8.length; i++) s += u8[i].toString(16).padStart(2, "0");
+    return s;
+  }
+
+  async function digestHex(algo, bytes) {
+    const subtle = (typeof globalThis !== "undefined" && globalThis.crypto && globalThis.crypto.subtle)
+      ? globalThis.crypto.subtle
+      : (typeof require === "function" ? require("crypto").webcrypto.subtle : null);
+    if (!subtle) throw new Error("当前环境不支持 Web Crypto，无法计算校验和");
+    const buf = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
+      ? bytes
+      : bytes.slice();
+    const digest = await subtle.digest(algo, buf);
+    return hexFromBytes(new Uint8Array(digest));
+  }
+
+  function collectTrackers(root) {
+    const out = [];
+    const seen = new Set();
+    function add(v) {
+      const t = asText(v).trim();
+      if (!t || seen.has(t)) return;
+      seen.add(t);
+      out.push(t);
+    }
+    if (root.announce) add(root.announce);
+    const list = root["announce-list"];
+    if (Array.isArray(list)) {
+      for (const tier of list) {
+        if (Array.isArray(tier)) {
+          for (const t of tier) add(t);
+        } else {
+          add(tier);
+        }
+      }
+    }
+    return out;
+  }
+
+  function isFileProps(node) {
+    if (!node || typeof node !== "object" || Array.isArray(node) || node instanceof Uint8Array) return false;
+    return Object.prototype.hasOwnProperty.call(node, "length");
+  }
+
+  function walkFileTree(node, parts, files) {
+    if (!node || typeof node !== "object" || Array.isArray(node) || node instanceof Uint8Array) return;
+    if (Object.prototype.hasOwnProperty.call(node, "") && isFileProps(node[""])) {
+      const length = asNumber(node[""].length) || 0;
+      files.push({ path: parts.join("/") || nodeNameFallback(parts), length });
+      return;
+    }
+    const keys = Object.keys(node);
+    for (const k of keys) {
+      if (k === "__infoRaw") continue;
+      walkFileTree(node[k], parts.concat(k), files);
+    }
+  }
+
+  function nodeNameFallback(parts) {
+    return parts.filter(Boolean).join("/") || "(未命名)";
+  }
+
+  function collectFiles(info, encoding) {
+    const name = asText(info.name, encoding) || "未命名资源";
+    const files = [];
+    if (Array.isArray(info.files)) {
+      for (const f of info.files) {
+        if (!f || typeof f !== "object") continue;
+        let pathParts = [];
+        if (Array.isArray(f.path)) pathParts = f.path.map((p) => asText(p, encoding));
+        else if (f.path) pathParts = [asText(f.path, encoding)];
+        files.push({
+          path: pathParts.filter(Boolean).join("/") || name,
+          length: asNumber(f.length) || 0,
+        });
+      }
+    } else if (info["file tree"] && typeof info["file tree"] === "object") {
+      walkFileTree(info["file tree"], [], files);
+    } else if (info.length != null) {
+      files.push({ path: name, length: asNumber(info.length) || 0 });
+    }
+    const total = files.reduce((a, f) => a + (f.length || 0), 0);
+    return { name, files, total, fileCount: files.length };
+  }
+
+  function formatSize(n) {
+    if (n == null || !Number.isFinite(n)) return "未知";
+    if (n < 1024) return `${n} B`;
+    const units = ["KB", "MB", "GB", "TB", "PB"];
+    let x = n;
+    let i = -1;
+    do {
+      x /= 1024;
+      i++;
+    } while (x >= 1024 && i < units.length - 1);
+    const digits = x < 10 ? 2 : x < 100 ? 1 : 0;
+    return `${x.toFixed(digits)} ${units[i]}`;
+  }
+
+  function isV2(info) {
+    const ver = asNumber(info["meta version"]);
+    return ver === 2 || (info["file tree"] != null && typeof info["file tree"] === "object");
+  }
+
+  function buildMagnet(parsed, includeTrackers) {
+    const parts = [`magnet:?xt=urn:btih:${parsed.infoHash}`];
+    if (parsed.v2Hash) parts.push(`xt=urn:btmh:1220${parsed.v2Hash}`);
+    if (parsed.name) parts.push(`dn=${encodeURIComponent(parsed.name)}`);
+    if (parsed.total != null && Number.isFinite(parsed.total)) parts.push(`xl=${parsed.total}`);
+    if (includeTrackers) {
+      for (const tr of parsed.trackers) parts.push(`tr=${encodeURIComponent(tr)}`);
+    }
+    return parts[0] + (parts.length > 1 ? "&" + parts.slice(1).join("&") : "");
+  }
+
+  async function parseTorrentBytes(input, fileLabel) {
+    const view = toU8(input);
+    if (view.length === 0) {
+      throw ParseError("文件是空的，不是有效的种子文件");
+    }
+    let decoded;
+    try {
+      decoded = decodeBencode(view);
+    } catch (err) {
+      if (err && err.name === "TorrentParseError") throw err;
+      throw ParseError("无法解析该文件，可能不是有效的种子文件");
+    }
+    const root = decoded.value;
+    if (!root || typeof root !== "object" || Array.isArray(root) || root instanceof Uint8Array) {
+      throw ParseError("无法解析该文件，可能不是有效的种子文件");
+    }
+    const info = root.info;
+    const infoRaw = root.__infoRaw;
+    if (!info || typeof info !== "object" || !infoRaw) {
+      throw ParseError("种子文件缺少 info 字段，可能已损坏");
+    }
+    const encoding = asText(root.encoding || info.encoding) || "utf-8";
+    const { name, files, total, fileCount } = collectFiles(info, encoding);
+    const trackers = collectTrackers(root);
+    const infoHash = await digestHex("SHA-1", infoRaw);
+    let v2Hash = null;
+    if (isV2(info)) {
+      v2Hash = await digestHex("SHA-256", infoRaw);
+    }
+    return {
+      fileLabel: fileLabel || "",
+      name,
+      infoHash,
+      v2Hash,
+      total,
+      fileCount,
+      files,
+      trackers,
+      comment: asText(root.comment, encoding).trim(),
+      createdBy: asText(root["created by"], encoding).trim(),
+      encoding,
+      infoRawLength: infoRaw.length,
+    };
+  }
+
+  return {
+    parseTorrentBytes,
+    buildMagnet,
+    formatSize,
+    decodeBencode,
+    bytesToText,
+    hexFromBytes,
+    ParseError,
+  };
+});
+
+
+    (function () {
+      const { parseTorrentBytes, buildMagnet, formatSize } = window.Torrent2Magnet;
+      const fileInput = document.getElementById("file");
+      const drop = document.getElementById("drop");
+      const results = document.getElementById("results");
+      const includeTrackers = document.getElementById("includeTrackers");
+      const copyAllBtn = document.getElementById("copyAll");
+      const clearBtn = document.getElementById("clearBtn");
+
+      const items = [];
+
+      function escapeText(s) {
+        return String(s == null ? "" : s);
+      }
+
+      function el(tag, attrs, children) {
+        const node = document.createElement(tag);
+        if (attrs) {
+          for (const [k, v] of Object.entries(attrs)) {
+            if (k === "class") node.className = v;
+            else if (k === "text") node.textContent = v;
+            else if (k.startsWith("on") && typeof v === "function") node.addEventListener(k.slice(2), v);
+            else if (v === true) node.setAttribute(k, "");
+            else if (v != null && v !== false) node.setAttribute(k, String(v));
+          }
+        }
+        if (children) {
+          for (const c of children) {
+            if (c == null) continue;
+            node.appendChild(typeof c === "string" ? document.createTextNode(c) : c);
+          }
+        }
+        return node;
+      }
+
+      async function copyText(text, btn) {
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(text);
+          } else {
+            const ta = el("textarea", { style: "position:fixed;left:-9999px" });
+            ta.value = text;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand("copy");
+            ta.remove();
+          }
+          if (btn) {
+            const old = btn.textContent;
+            btn.textContent = "已复制";
+            setTimeout(() => { btn.textContent = old; }, 1200);
+          }
+        } catch (_) {
+          if (btn) btn.textContent = "复制失败";
+        }
+      }
+
+      function magnetOf(item) {
+        return buildMagnet(item.parsed, includeTrackers.checked);
+      }
+
+      function renderItem(item) {
+        const card = el("article", { class: item.error ? "card error" : "card" });
+        if (item.error) {
+          card.appendChild(el("div", { class: "card-top" }, [
+            el("h3", { text: item.fileLabel || "无法读取的文件" }),
+          ]));
+          card.appendChild(el("p", { class: "err-msg", text: item.error }));
+          return card;
+        }
+        const p = item.parsed;
+        const magnet = magnetOf(item);
+        item.magnetEl = el("div", { class: "magnet", text: magnet });
+
+        card.appendChild(el("div", { class: "card-top" }, [
+          el("h3", { text: p.name }),
+          p.fileLabel && p.fileLabel !== p.name ? el("div", { class: "source", text: p.fileLabel }) : null,
+        ]));
+
+        const meta = el("div", { class: "meta" }, [
+          el("span", { class: "chip", text: formatSize(p.total) }),
+          el("span", { class: "chip", text: p.fileCount + " 个文件" }),
+          el("span", { class: "chip", text: p.trackers.length + " 个 Tracker" }),
+        ]);
+        if (p.v2Hash) meta.appendChild(el("span", { class: "chip", text: "BitTorrent v2" }));
+        card.appendChild(meta);
+
+        const hashRow = el("div", { class: "row" }, [
+          el("div", { class: "label", text: "Info Hash" }),
+          el("div", { class: "hash", text: p.infoHash }),
+          el("button", { type: "button", class: "copy", text: "复制", onclick: (e) => copyText(p.infoHash, e.currentTarget) }),
+        ]);
+        card.appendChild(hashRow);
+
+        if (p.v2Hash) {
+          card.appendChild(el("div", { class: "row" }, [
+            el("div", { class: "label", text: "v2 哈希" }),
+            el("div", { class: "hash", text: "1220" + p.v2Hash }),
+            el("button", { type: "button", class: "copy", text: "复制", onclick: (e) => copyText("1220" + p.v2Hash, e.currentTarget) }),
+          ]));
+        }
+
+        const copyMag = el("button", { type: "button", class: "copy", text: "复制", onclick: (e) => copyText(magnetOf(item), e.currentTarget) });
+        item.copyMagnetBtn = copyMag;
+        card.appendChild(el("div", { class: "row" }, [
+          el("div", { class: "label", text: "磁力链接" }),
+          item.magnetEl,
+          copyMag,
+        ]));
+
+        const extras = el("div", { class: "extras" });
+        if (p.comment) extras.appendChild(el("div", { text: "备注：" + p.comment }));
+        if (p.createdBy) extras.appendChild(el("div", { text: "创建工具：" + p.createdBy }));
+        if (extras.childNodes.length) card.appendChild(extras);
+
+        const actions = el("div", { class: "card-actions" });
+        const openLink = el("a", { class: "btn primary", href: magnet, text: "打开磁力链接" });
+        item.openLink = openLink;
+        actions.appendChild(openLink);
+        card.appendChild(actions);
+
+        if (p.files && p.files.length) {
+          const list = el("ul", { class: "file-list" });
+          for (const f of p.files) {
+            list.appendChild(el("li", null, [
+              el("span", { text: f.path }),
+              el("span", { class: "sz", text: formatSize(f.length) }),
+            ]));
+          }
+          const det = el("details", { class: "files" }, [
+            el("summary", { text: "文件列表（" + p.fileCount + "）" }),
+            list,
+          ]);
+          if (p.fileCount <= 3) det.open = true;
+          card.appendChild(det);
+        }
+        return card;
+      }
+
+      function refreshMagnets() {
+        for (const item of items) {
+          if (item.error || !item.magnetEl) continue;
+          const m = magnetOf(item);
+          item.magnetEl.textContent = m;
+          if (item.openLink) item.openLink.setAttribute("href", m);
+        }
+      }
+
+      function rerender() {
+        results.textContent = "";
+        for (const item of items) results.appendChild(renderItem(item));
+        const ok = items.filter((i) => i.parsed);
+        copyAllBtn.disabled = ok.length === 0;
+        clearBtn.disabled = items.length === 0;
+      }
+
+      async function handleFiles(fileList) {
+        const files = Array.from(fileList || []);
+        if (!files.length) return;
+        for (const file of files) {
+          const item = { fileLabel: file.name };
+          try {
+            const buf = await file.arrayBuffer();
+            item.parsed = await parseTorrentBytes(buf, file.name);
+          } catch (err) {
+            item.error = (err && err.message) ? err.message : "无法解析该文件，可能不是有效的种子文件";
+          }
+          items.push(item);
+        }
+        rerender();
+      }
+
+      fileInput.addEventListener("change", (e) => {
+        handleFiles(e.target.files);
+        fileInput.value = "";
+      });
+
+      ["dragenter", "dragover"].forEach((type) => {
+        drop.addEventListener(type, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          drop.classList.add("is-over");
+        });
+      });
+      ["dragleave", "drop"].forEach((type) => {
+        drop.addEventListener(type, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (type === "dragleave" && drop.contains(e.relatedTarget)) return;
+          drop.classList.remove("is-over");
+        });
+      });
+      drop.addEventListener("drop", (e) => {
+        const files = e.dataTransfer && e.dataTransfer.files;
+        handleFiles(files);
+      });
+      drop.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          fileInput.click();
+        }
+      });
+
+      includeTrackers.addEventListener("change", refreshMagnets);
+      copyAllBtn.addEventListener("click", (e) => {
+        const lines = items.filter((i) => i.parsed).map((i) => magnetOf(i));
+        copyText(lines.join("\n"), e.currentTarget);
+      });
+      clearBtn.addEventListener("click", () => {
+        items.length = 0;
+        rerender();
+      });
+    })();
+  </script>
+</body>
+</html>
